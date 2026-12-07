@@ -11,6 +11,21 @@ library(lmtest)
 library(moments)
 library(psych)
 
+## Helper de figuras: cada grafico se dibuja DOS veces con el mismo codigo:
+## 1) en la ventana Plots de RStudio y 2) en un PNG independiente (Figuras_graficos/)
+dir.create("Figuras_graficos", showWarnings = FALSE)
+guardar_fig <- function(nombre, expr, w = 1600, h = 1200) {
+  e  <- substitute(expr)
+  pf <- parent.frame()
+  par(bty = "n", las = 1, mfrow = c(1, 1))
+  eval(e, pf)                       # 1) ventana Plots de RStudio
+  png(file.path("Figuras_graficos", nombre), width = w, height = h, res = 150)
+  par(bty = "n", las = 1, mfrow = c(1, 1))
+  eval(e, pf)                       # 2) PNG independiente
+  dev.off()
+  invisible(NULL)
+}
+
 ##############################################################################
 ## SEGMENTO 1: Lectura, Agregación Mensual e Imputación en Escala Log       ##
 ## - Clase 04: Atributos ts() y agregación temporal con aggregate()         ##
@@ -19,7 +34,8 @@ library(psych)
 ##############################################################################
 
 ## 1.1 Lectura de datos y formato de calendario (Clase 26)
-MP25 <- read.csv2(file.choose(), dec = ",", fileEncoding = "Latin1")[, c(1, 3, 4, 5)]
+ruta_csv <- "datos_020101_260823.csv"
+MP25 <- read.csv2(ruta_csv, dec = ",", fileEncoding = "Latin1")[, c(1, 3, 4, 5)]
 
 colnames(MP25) <- c("fecha_num", "validados", "preliminares", "no_validados")
 psych::headTail(MP25)
@@ -80,6 +96,7 @@ idx.na  <- which(is.na(X.na_train))
 X_train[idx.na] <- exp(imp.log[idx.na])
 
 ## 1.5 Gráfico de la serie limpia e imputaciones (Clase 20, Paso 1)
+guardar_fig("01_serie_entrenamiento_validacion.png", {
 par(bty = "n", las = 1, mfrow = c(1, 1))
 plot(ts.union(X_train, X_val), plot.type = "single", col = c("gray40", "darkgreen"),
      lwd = 1.5, xlab = "Año", ylab = expression(mu*g/m^3),
@@ -92,6 +109,7 @@ legend("topright",
                   "Imputación (Kalman Smoother)", "Preliminar / no validado"),
        col = c("gray40", "darkgreen", "red", "blue"),
        lty = c(1, 1, NA, NA), pch = c(NA, NA, 19, 1), bty = "n")
+}, 1600, 1200)
 
 
 ##############################################################################
@@ -111,27 +129,37 @@ X.bc <- forecast::BoxCox(X_cv, lambda = lambda_loglik)
 Y_cv <- log(X_cv)
 Y    <- log(X_train) ## Serie de entrenamiento completa (266 meses) para modelar
 
-par(bty = "n", las = 1, mfrow = c(1, 3))
+guardar_fig("02a_CV_escala_original.png", {
 plot(aggregate(X_cv ~ trunc(time(X_cv)), FUN = cov.fn), type = "o", pch = 20,
      ylim = c(0, 0.6), ylab = "CV", xlab = "Año", main = "CV escala original (lambda = 1)")
+}, 1200, 1000)
+guardar_fig("02b_CV_BoxCox_loglik.png", {
 plot(aggregate(X.bc ~ trunc(time(X.bc)), FUN = cov.fn), type = "o", pch = 20,
      ylim = c(0, 0.6), ylab = "CV", xlab = "Año", main = "CV Box-Cox (LogLik = 0.20)")
+}, 1200, 1000)
+guardar_fig("02c_CV_escala_log.png", {
 plot(aggregate(Y_cv ~ trunc(time(Y_cv)), FUN = cov.fn), type = "o", pch = 20,
      ylim = c(0, 0.6), ylab = "CV", xlab = "Año", main = "CV escala log (lambda = 0)")
+}, 1200, 1000)
 
 ## 2.2 Firma estacional: ACF, PACF y Periodograma suavizado (Clase 13 Paso 5 y Clase 22)
-par(bty = "n", las = 1, mfrow = c(1, 3))
+guardar_fig("03a_ACF_log_MP25.png", {
 acf(c(Y),  lag.max = 48, main = "ACF de log(MP2,5)")
+}, 1200, 1000)
+guardar_fig("03b_PACF_log_MP25.png", {
 pacf(c(Y), lag.max = 48, main = "PACF de log(MP2,5)")
+}, 1200, 1000)
 
 P0 <- LSTS::periodogram(c(Y), plot = FALSE)
 P1 <- LSTS::smooth.periodogram(c(Y), spar = 0.5, plot = FALSE)
+guardar_fig("03c_periodograma_log_MP25.png", {
 plot(P0$lambda, P0$periodogram, type = "h", col = "gray60",
      xlab = expression(omega), ylab = expression(I(omega)), main = "Periodograma de log(MP2,5)")
 lines(P1$lambda, P1$smooth.periodogram, col = "blue", lwd = 2)
 abline(v = 2*pi*(1:6)/12, lty = 3, col = "red")
 legend("topright", legend = c("Periodograma", "Spline suavizado", "Armónicos s=12"),
        col = c("gray60", "blue", "red"), lty = c(1, 1, 3), lwd = c(1, 2, 1), bty = "n")
+}, 1200, 1000)
 
 freq_peak <- P0$lambda[which.max(P0$periodogram)]
 c(Frecuencia = freq_peak, Periodo_meses = 2*pi / freq_peak) ## omega = 0.5196 -> 12.09 meses (grilla 2*pi*j/266, j = 22)
@@ -151,21 +179,27 @@ forecast::ndiffs(d12.Y, test = "kpss")      ## d = 0
 forecast::ndiffs(d12.Y, test = "pp")        ## d = 0
 tseries::adf.test(d12.Y)                    ## ADF = -5.42, p-valor < 0.01 -> estacionaria
 
-par(bty = "n", las = 1, mfrow = c(1, 3))
+guardar_fig("04a_serie_dif_estacional.png", {
 plot(d12.Y, ylab = "", xlab = "Año", col = "gray40", main = expression((1 - B^12)*log(X[t])))
 abline(h = mean(d12.Y), col = "red", lty = 2)
+}, 1200, 1000)
+guardar_fig("04b_ACF_tras_dif_estacional.png", {
 acf(c(d12.Y), lag.max = 48, main = "ACF tras dif. estacional")
+}, 1200, 1000)
 
 aux12 <- LSTS::periodogram(c(d12.Y), plot = FALSE)
+guardar_fig("04c_periodograma_tras_dif.png", {
 plot(aux12$periodogram ~ aux12$lambda, type = "l", col = "gray40",
      xlab = expression(omega), ylab = "", main = "Periodograma tras (1 - B^12)")
 abline(v = 2*pi*(1:6)/12, lty = 3, col = "red")
+}, 1200, 1000)
 
 
 ##############################################################################
 ## SEGMENTO 4: Estimación, Depuración (Clase 26) y Diagnóstico de Residuos  ##
 ## - Clase 14 (Paso 1) y 15 (Paso 4): AIC/BIC e inferencia asintótica MLE   ##
 ## - Clase 25 (Paso 4-5) y 26 (Paso 2-3): Drift, fixed y rezagos aislados   ##
+## - Clase 26 (Moraleja) y Cap. 10: intervenciones (xreg) y regresión       ##
 ## - Clase 03 (Paso 3) y 17-18: Normalidad, outliers y efecto ARCH en res^2 ##
 ##############################################################################
 
@@ -179,15 +213,41 @@ mod.101      <- forecast::Arima(X_train, order = c(1,0,1), seasonal = c(0,1,1),
 mod.100      <- forecast::Arima(X_train, order = c(1,0,0), seasonal = c(0,1,1),
                                 include.drift = TRUE, lambda = 0)
 
-## Depuración 2 (Clase 26, Paso 3): en ts.diag de mod.100, el rezago 15 sale de la
-## banda y baja el valor-p de Box-Ljung al límite del 5%. Agregamos ma15 aislado con fixed:
-## orden de coeficientes en fixed: ar1 | ma1..ma14=0, ma15 | sma1 | drift
+## CAMBIO DEL PROFE: incorporar la intervención de feb-2023 (incendios forestales, Z = +3.89 
+## en el diagnóstico).
+## Pulso = 1 solo en feb-2023 (posición 254 de X_train), 0 en el resto.
+## mod.100 tiene valores muy atipicos por los incndios 
+pulso.train <- as.numeric(cycle(X_train) == 2 & floor(time(X_train) + 1e-6) == 2023)
+pulso.val   <- rep(0, h_val)            
+pulso.full  <- c(pulso.train, pulso.val)  
+
+mod.int <- forecast::Arima(X_train, order = c(1,0,0), seasonal = c(0,1,1),
+                           include.drift = TRUE, lambda = 0, xreg = pulso.train)
+## OJO xreg debe ser significativo y el AICc debe bajar.
+## p = 0.003, Box-Ljung NO rechaza 
+
+## Depuración 2 (Clase 26, Paso 3) — COMPARACIÓN, no modelo final.
+## El profe dijo que MA(15) no resuelve el problema (p = 0,024 en lag 15).
+## se deja solo para comparar.
 fixed.15 <- c(NA, rep(0, 14), NA, NA, NA)
 mod.ma15 <- forecast::Arima(X_train, order = c(1,0,15), seasonal = c(0,1,1),
                             include.drift = TRUE, lambda = 0, fixed = fixed.15)
 
-lmtest::coeftest(mod.100)  ## Modelo parsimonioso (BIC óptimo)
-lmtest::coeftest(mod.ma15) ## Modelo depurado con ma15 significativo (AICc óptimo y blancura total)
+## CAMBIO DEL PROFE: Regresión armónica con
+## tendencia + errores ARMA (Cap. 10). Sin diferencia estacional: la estacionalidad entra
+## como senos y cosenos (fourier) y los errores siguen un ARMA (auto.arima elige el orden).
+## es de otra familia de modelos, así que su AICc no es comparable con los modelos con diferencia estacional
+K <- 6                                   ## máximo permitido: s/2 = 6 con s = 12
+xr.tr <- cbind(tendencia = seq_along(X_train), forecast::fourier(X_train, K = K))
+xr.va <- cbind(tendencia = n_train + seq_len(h_val), forecast::fourier(X_train, K = K, h = h_val))
+xr_full <- rbind(xr.tr, xr.va)           ## regresores de toda la serie (para back-test)
+mod.harm <- forecast::auto.arima(X_train, xreg = xr.tr, lambda = 0, d = 0, seasonal = FALSE)
+
+## El criterio para compararlo es la validación y el back-test.
+
+lmtest::coeftest(mod.100)  
+lmtest::coeftest(mod.int)  
+lmtest::coeftest(mod.ma15) 
 
 ## 4.2 Tabla comparativa: Criterios de Información y Box-Ljung (en lag 12, 15 y 24)
 resumen_mod <- function(m) {
@@ -201,39 +261,44 @@ resumen_mod <- function(m) {
 }
 
 tabla.modelos <- rbind(
-  Airline_011_011   = resumen_mod(mod.airline),
-  Sobredif_111_011  = resumen_mod(mod.sobredif),
-  SARIMA_101_drift  = resumen_mod(mod.101),
-  SARIMA_100_drift  = resumen_mod(mod.100),
-  Depurado_MA15     = resumen_mod(mod.ma15)
+  Airline_011_011      = resumen_mod(mod.airline),
+  Sobredif_111_011     = resumen_mod(mod.sobredif),
+  SARIMA_101_drift     = resumen_mod(mod.101),
+  SARIMA_100_drift     = resumen_mod(mod.100),
+  Pulso_feb23_FINAL    = resumen_mod(mod.int),     
+  MA15_comparacion     = resumen_mod(mod.ma15),    
+  Armonico_ARMA        = resumen_mod(mod.harm)    
 )
 print(round(tabla.modelos, 3))
 
 ## 4.3 Diagnóstico de residuos e identificación de valores atípicos
-mod.final <- mod.100
+## mod.100 es mas parsimonioso 
+mod.final <- mod.int
 res       <- c(residuals(mod.final))
 res.std   <- res / sqrt(mod.final$sigma2)
 
-## Detección de outliers en entrenamiento (|Z| > 2.5): identifica feb-2014, may-2022 y feb-2023
+## Detección de outliers en entrenamiento (|Z| > 2.5) con el modelo final.
 idx.out <- which(abs(res.std) > 2.5)
 data.frame(Fecha = sprintf("%d-%02d", M.val$year[idx.out], M.val$month[idx.out]),
            MP25_ugm3 = round(X_train[idx.out], 2),
            Z_residuo = round(res.std[idx.out], 2))
 
 ## Removemos los outliers detectados (idx.out) en un vector res.clean para que el
-## QQ-plot y el histograma no se distorsionen por el incendio forestal de feb-2023:
+## QQ-plot y el histograma no se distorsionen:
 res.clean <- res[-idx.out]
 
-## (a) Causalidad e invertibilidad (Clase 09 y 26): 1 raíz AR y 12 raíces SMA limpias
+## (a) Causalidad e invertibilidad (Clase 09 y 26)
 par(bty = "n", las = 1, mfrow = c(1, 1))
 plot(mod.final)
 
-## (b) Comparación de Box-Ljung rezago a rezago: mod.100 vs mod.ma15 (Clase 26, Paso 3)
+## (b) Box-Ljung rezago a rezago: comparación de modelos (Clase 26, Paso 3)
 LSTS::ts.diag(c(residuals(mod.100)),  lag = 24)
-LSTS::ts.diag(c(residuals(mod.ma15)), lag = 24)
+LSTS::ts.diag(c(residuals(mod.int)),  lag = 24)   ## final
+LSTS::ts.diag(c(residuals(mod.ma15)), lag = 24)   ## comparación
+LSTS::ts.diag(c(residuals(mod.harm)), lag = 24)   ## competidor
 
-## (c) Normalidad (sin los outliers exógenos) y receta de detección ARCH en res^2 (Clase 03, 17 y 18)
-par(bty = "n", las = 1, mfrow = c(2, 2))
+## (c) Normalidad (sin los outliers) y ARCH en res^2 (Clase 03, 17 y 18)
+par(bty = "n", las = 1, mfrow = c(1, 1))
 hist(res.clean, breaks = 25, freq = FALSE, col = "gray90", border = "white",
      main = "Distribución de residuos vs Normal", xlab = "Residuos")
 lines(density(res.clean), lwd = 2)
@@ -243,6 +308,7 @@ qqnorm(res.clean, pch = 20, col = "gray40", main = "QQ-plot Normal de residuos")
 qqline(res.clean, col = "red", lwd = 2)
 
 acf(res,   lag.max = 24, ylim = c(-0.5, 1), lwd = 2, main = expression("ACF de "*hat(e)[t]))
+
 acf(res^2, lag.max = 24, ylim = c(-0.5, 1), lwd = 2, main = expression("ACF de "*hat(e)[t]^2*" (Efecto ARCH)"))
 
 cat(sprintf("Asimetría: %.3f (Normal = 0)\n", moments::skewness(res.clean)))
@@ -260,56 +326,53 @@ c(p_Shapiro_Normalidad = shapiro.test(res.clean)$p.value,
 ## - Clase 21 (Paso 4) y Clase 22 (Paso 5): Back-test móvil a H = 12 pasos  ##
 ##############################################################################
 
-## Variable con la serie completa (entrenamiento limpio + validación) para graficar
+## Serie completa (entrenamiento limpio + validación) para graficar
 X_completa <- ts(c(X_train, X_val), start = start(X_train), frequency = 12)
-h_val      <- length(X_val) ## 30 meses de validación (mar-2024 a ago-2026)
 
-## 5.1 Pronóstico sobre el conjunto de validación con bandas al 95% (Clases 25 y 26)
-## Con lambda = 0, forecast() devuelve pronóstico y bandas asimétricas en ug/m3 (Clase 20)
-pre.100      <- forecast::forecast(mod.100,      h = h_val, level = 95)
-pre.ma15     <- forecast::forecast(mod.ma15,     h = h_val, level = 95)
-pre.sobredif <- forecast::forecast(mod.sobredif, h = h_val, level = 95)
+## 5.1 Pronóstico sobre validación con bandas al 95 %
+## Los modelos con regresores reciben sus xreg futuros
 
-## (a) Gráfico general + Zoom a la ventana de validación (Estilo Clase 25 Paso 4 y Clase 26 Paso 4)
-par(bty = "n", las = 1, mfrow = c(1, 2))
+pre.final    <- forecast::forecast(mod.final, xreg = pulso.val, h = h_val, level = 95)
+pre.sobredif <- forecast::forecast(mod.sobredif, h = h_val, level = 95)   
+pre.harm     <- forecast::forecast(mod.harm, xreg = xr.va, h = h_val, level = 95)
 
-## Panel izquierdo: serie completa, ajuste in-sample (rojo) y pronóstico con banda 95%
-plot(pre.ma15, main = "Pronóstico SARIMA depurado (2002-2026)",
+## (a) Serie completa con ajuste y pronóstico 
+par(bty = "n", las = 1, mfrow = c(1, 1))
+plot(pre.final, main = "Pronóstico final (2002-2026)",
      xlab = "Año", ylab = expression(mu*g/m^3), shadecols = "lightblue")
 lines(X_completa, col = "gray30", lwd = 1)
-lines(pre.ma15$fitted, col = "red", lwd = 1)
+lines(pre.final$fitted, col = "red", lwd = 1)
 abline(v = time(X_val)[1], lty = 2)
 
-## Panel derecho: Zoom al tramo de validación (mar-2024 a ago-2026) para verificar captura de X_val
-plot(pre.ma15, xlim = c(2022, 2026.8), ylim = c(5, 65),
-     main = "Zoom Validación (mar-2024 a ago-2026)",
+plot(pre.final, xlim = c(2022, 2026.8), ylim = c(5, 65),
+     main = "Zoom validación (mar-2024 a ago-2026)",
      xlab = "Año", ylab = expression(mu*g/m^3), shadecols = "lightblue")
 lines(X_train, col = "gray40", lwd = 1.2)
 lines(X_val,   col = "darkgreen", lwd = 1.8)
-lines(as.numeric(time(X_val)), as.numeric(pre.ma15$mean), col = "blue", lwd = 1.8)
+lines(as.numeric(time(X_val)), as.numeric(pre.final$mean), col = "blue", lwd = 1.8)
 abline(v = time(X_val)[1], lty = 2)
 legend("topleft",
        legend = c("Observado validación (X_val)", "Pronóstico (media)", "Banda IC 95%"),
        col = c("darkgreen", "blue", "lightblue"), lty = 1, lwd = c(1.8, 1.8, 8), bty = "n")
 
-## (b) Contraste teórico de bandas (Clase 25, Paso 5): d = 0 con drift vs d = 1 (sobrediferenciado)
-## Con d = 0 + drift la varianza del error converge; con d = 1 la banda se abre más rápido
+## (b) Bandas: d = 0 con drift/pulso vs d = 1 (sobrediferenciado)
 par(bty = "n", las = 1, mfrow = c(1, 1))
 plot(X_val, col = "darkgreen", lwd = 2, ylim = c(5, 75),
      xlab = "Año", ylab = expression(mu*g/m^3),
-     main = "Bandas de predicción 95% en validación: d = 0 con drift vs d = 1 (sobredif.)")
-lines(pre.ma15$mean,      col = "blue", lwd = 2)
-lines(pre.ma15$lower,     col = "blue", lty = 2, lwd = 1.5)
-lines(pre.ma15$upper,     col = "blue", lty = 2, lwd = 1.5)
+     main = "Bandas 95% en validación: final vs d = 1")
+lines(pre.final$mean,     col = "blue", lwd = 2)
+lines(pre.final$lower,    col = "blue", lty = 2, lwd = 1.5)
+lines(pre.final$upper,    col = "blue", lty = 2, lwd = 1.5)
 lines(pre.sobredif$lower, col = "red",  lty = 3, lwd = 1.5)
 lines(pre.sobredif$upper, col = "red",  lty = 3, lwd = 1.5)
 legend("topleft",
-       legend = c("X_val observado", "IC 95% Depurado (d=0 + drift)", "IC 95% Sobredif. (d=1)"),
+       legend = c("X_val observado", "IC 95% final (d=0)", "IC 95% sobredif. (d=1)"),
        col = c("darkgreen", "blue", "red"), lty = c(1, 2, 3), lwd = 2, bty = "n")
 
-## (c) Tabla de métricas en validación (RMSE, MAE, MAPE y Cobertura 95% - Función bt de Clase 25)
-bt <- function(m) {
-  p <- forecast::forecast(m, h = h_val, level = 95)
+## (c) Métricas en validación (RMSE, MAE, MAPE, cobertura 95 %)
+##bt() ahora acepta xr (regresores futuros) para los modelos que los usan.
+bt <- function(m, xr = NULL) {
+  p <- forecast::forecast(m, xreg = xr, h = h_val, level = 95)
   c(RMSE      = sqrt(mean((X_val - p$mean)^2)),
     MAE       = mean(abs(X_val - p$mean)),
     MAPE      = 100 * mean(abs(X_val - p$mean) / X_val),
@@ -317,97 +380,125 @@ bt <- function(m) {
 }
 
 tabla.validacion <- rbind(
-  Airline_011_011  = bt(mod.airline),
-  Sobredif_111_011 = bt(mod.sobredif),
-  SARIMA_101_drift = bt(mod.101),
-  SARIMA_100_drift = bt(mod.100),
-  Depurado_MA15    = bt(mod.ma15)
+  Airline_011_011      = bt(mod.airline),
+  Sobredif_111_011     = bt(mod.sobredif),
+  SARIMA_101_drift     = bt(mod.101),
+  SARIMA_100_drift     = bt(mod.100),
+  Pulso_feb23_FINAL    = bt(mod.int, pulso.val),
+  MA15_comparacion     = bt(mod.ma15),
+  Armonico_ARMA        = bt(mod.harm, xr.va)
 )
 print(round(tabla.validacion, 2))
-## Cobertura de 96.67% (29 de 30 meses dentro de la banda del 95%): calibración exacta.
 
-## ¿Qué mes de validación se sale de la banda del 95%?
-fuera.banda <- which(X_val < pre.ma15$lower | X_val > pre.ma15$upper)
+## ¿Qué mes de validación se sale de la banda del 95 %? (modelo final)
+fuera.banda <- which(X_val < pre.final$lower | X_val > pre.final$upper)
 data.frame(
   Fecha     = sprintf("%d-%02d", M.val$year[n_train + fuera.banda], M.val$month[n_train + fuera.banda]),
   Observado = round(X_val[fuera.banda], 2),
-  Predicho  = round(pre.ma15$mean[fuera.banda], 2),
-  LI_95     = round(pre.ma15$lower[fuera.banda], 2),
-  LS_95     = round(pre.ma15$upper[fuera.banda], 2)
+  Predicho  = round(pre.final$mean[fuera.banda], 2),
+  LI_95     = round(pre.final$lower[fuera.banda], 2),
+  LS_95     = round(pre.final$upper[fuera.banda], 2)
 )
 
 ##############################################################################
 ## 5.2 Back-test móvil: pronosticar a 12 meses a medida que llega la data   ##
 ##     (Ref: Clase 21 Paso 4 y Clase 22 Paso 5)                             ##
 ##############################################################################
+## [CAMBIO 5] Una sola función para todos los modelos. Cada origen reajusta
+## el modelo con la data disponible hasta ese momento (sin reestimar parámetros:
+## model = ...) y pronostica H meses con los regresores correspondientes.
 
-H        <- 12 ## Horizonte de 12 meses (1 ciclo anual completo)
-origenes <- which(seq_along(X_completa) >= n_train & seq_along(X_completa) < length(X_completa))
+H        <- 12
+N        <- length(X_completa)
+origenes <- which(seq_len(N) >= n_train & seq_len(N) < N)
 
-pres <- vector("list", length(origenes))
-err  <- matrix(NA, length(origenes), H)
-pct  <- matrix(NA, length(origenes), H)
-cub  <- matrix(NA, length(origenes), H)
+## Extrae filas (matriz) o elementos (vector) de un regresor; NULL si no hay regresor
+ext <- function(x, idx) {
+  if (is.null(x)) return(NULL)
+  if (is.matrix(x)) x[idx, , drop = FALSE] else x[idx]
+}
+Xk <- function(k) window(X_completa, end = time(X_completa)[k])
 
-for (i in seq_along(origenes)) {
-  k     <- origenes[i]
-  X.k   <- window(X_completa, end = time(X_completa)[k])
-  ## Evaluamos el modelo preliminar seleccionado sin reestimar (como en Clase 22 Paso 5)
-  fit.k <- forecast::Arima(X.k, model = mod.ma15)
-  pres[[i]] <- forecast::forecast(fit.k, h = H, level = 95)
-  
-  m   <- min(H, length(X_completa) - k)
-  obs <- X_completa[(k + 1):(k + m)]
-  err[i, 1:m] <- obs - pres[[i]]$mean[1:m]
-  pct[i, 1:m] <- 100 * err[i, 1:m] / obs
-  cub[i, 1:m] <- obs >= pres[[i]]$lower[1:m] & obs <= pres[[i]]$upper[1:m]
+backtest <- function(mod, xr = NULL) {
+  err <- pct <- cub <- matrix(NA, length(origenes), H)
+  for (i in seq_along(origenes)) {
+    k     <- origenes[i]
+    m     <- min(H, N - k)
+    fit.k <- forecast::Arima(Xk(k), model = mod, xreg = ext(xr, 1:k))
+    p     <- forecast::forecast(fit.k, xreg = ext(xr, (k + 1):(k + m)), h = m, level = 95)
+    obs   <- X_completa[(k + 1):(k + m)]
+    err[i, 1:m] <- obs - p$mean
+    pct[i, 1:m] <- 100 * err[i, 1:m] / obs
+    cub[i, 1:m] <- obs >= p$lower & obs <= p$upper
+  }
+  list(err = err, pct = pct, cub = cub)
 }
 
-## Función para graficar cada cuadro del avance temporal (Clase 22, Paso 5)
-cuadro <- function(i) {
-  k <- origenes[i]
-  plot(pres[[i]], xlim = c(2021, 2026.8), ylim = c(5, 65),
-       main = sprintf("Back-test móvil — Origen: %d-%02d",
-                      floor(time(X_completa)[k] + 1e-6), cycle(X_completa)[k]),
-       bty = "n", las = 1, font.main = 1, xlab = "Año", ylab = expression(mu*g/m^3))
-  lines(X_completa, col = "gray40", lwd = 1.5) ## Lo que realmente ocurrió
-  abline(v = time(X_completa)[k], lty = 3)     ## "Hoy"
-}
+bt.final <- backtest(mod.final, pulso.full)  ## [CAMBIO 1] final
+bt.100   <- backtest(mod.100)                ## parsimonioso sin pulso
+bt.ma15  <- backtest(mod.ma15)               ## comparación
+bt.harm  <- backtest(mod.harm, xr_full)     ## [CAMBIO 2] competidor
 
-## Animación en RStudio (puedes detenerla con Esc o cambiar Sys.sleep)
-par(mfrow = c(1, 1))
-for (i in seq_along(origenes)) {
-  cuadro(i)
-  Sys.sleep(0.10)
-}
+## Resumen agregado (todos los horizontes)
+resumen.bt <- function(b) c(
+  RMSE      = sqrt(mean(b$err^2, na.rm = TRUE)),
+  MAPE      = mean(abs(b$pct), na.rm = TRUE),
+  cobertura = 100 * mean(b$cub, na.rm = TRUE))
+tabla.bt <- rbind(
+  Pulso_feb23_FINAL = resumen.bt(bt.final),
+  SARIMA_100_drift  = resumen.bt(bt.100),
+  MA15_comparacion  = resumen.bt(bt.ma15),
+  Armonico_ARMA     = resumen.bt(bt.harm))
+print(round(tabla.bt, 2))
 
-## Resumen del Back-test por horizonte h = 1..12 (Clase 22, Paso 5)
+## Resumen por horizonte h = 1..12 del modelo final
 res.bt <- data.frame(
   h         = 1:H,
-  RMSE      = sqrt(colMeans(err^2, na.rm = TRUE)),
-  MAE       = colMeans(abs(err), na.rm = TRUE),
-  MAPE      = colMeans(abs(pct), na.rm = TRUE),
-  cobertura = colMeans(cub, na.rm = TRUE)
+  RMSE      = sqrt(colMeans(bt.final$err^2, na.rm = TRUE)),
+  MAE       = colMeans(abs(bt.final$err), na.rm = TRUE),
+  MAPE      = colMeans(abs(bt.final$pct), na.rm = TRUE),
+  cobertura = colMeans(bt.final$cub, na.rm = TRUE)
 )
 print(round(res.bt, 3))
 
-## Gráfico del error (RMSE) y cobertura de la banda del 95% según el horizonte h
-par(mfrow = c(1, 2), bty = "n", las = 1)
+## Gráficos del back-test según h (modelo final), como en la versión original.
+## [CAMBIO 5] Cada gráfico va separado (antes eran dos paneles en una sola ventana).
+## Gráfico 5.2a: error (RMSE) vs horizonte
+par(bty = "n", las = 1, mfrow = c(1, 1))
 plot(res.bt$h, res.bt$RMSE, type = "b", pch = 20, col = "blue",
      xlab = "Horizonte h (meses)", ylab = "RMSE", main = "Error de pronóstico vs horizonte")
+
+## Gráfico 5.2b: cobertura de la banda 95% vs horizonte
+par(bty = "n", las = 1, mfrow = c(1, 1))
 plot(res.bt$h, res.bt$cobertura, type = "b", pch = 20, col = "darkgreen", ylim = c(0, 1),
      xlab = "Horizonte h (meses)", ylab = "Cobertura banda 95%", main = "Calibración del IC 95%")
 abline(h = 0.95, col = "red", lty = 2)
-par(mfrow = c(1, 1))
+
+## Animación del back-test (DESACTIVADA para el póster; cambiar a TRUE para verla)
+cuadro <- function(i) {
+  k <- origenes[i]
+  fit.k <- forecast::Arima(Xk(k), model = mod.final, xreg = ext(pulso.full, 1:k))
+  p <- forecast::forecast(fit.k, xreg = ext(pulso.full, (k + 1):(k + min(H, N - k))),
+                          h = min(H, N - k), level = 95)
+  plot(p, xlim = c(2021, 2026.8), ylim = c(5, 65),
+       main = sprintf("Back-test — origen %d-%02d", floor(time(X_completa)[k] + 1e-6), cycle(X_completa)[k]),
+       bty = "n", las = 1, font.main = 1, xlab = "Año", ylab = expression(mu*g/m^3))
+  lines(X_completa, col = "gray40", lwd = 1.5)
+  abline(v = time(X_completa)[k], lty = 3)
+}
+if (FALSE) {
+  for (i in seq_along(origenes)) { cuadro(i); Sys.sleep(0.10) }
+}
 
 ##############################################################################
-## 5.3 Corrección por sesgo log-normal (biasadj = TRUE, Formulario pág. iii)##
+## 5.3 Corrección por sesgo log-normal (biasadj = TRUE)                      ##
 ##     y comparación con pronóstico a 1 paso (h = 1) en validación          ##
 ##############################################################################
 
-pre.ma15.media <- forecast::forecast(mod.ma15, h = h_val, level = 95, biasadj = TRUE)
-fit.val.1paso  <- forecast::Arima(X_completa, model = mod.ma15)
-pred.1paso     <- window(fit.val.1paso$fitted, start = start(X_val))
+pre.final.media <- forecast::forecast(mod.final, xreg = pulso.val, h = h_val,
+                                      level = 95, biasadj = TRUE)
+fit.val.1paso   <- forecast::Arima(X_completa, model = mod.final, xreg = pulso.full)
+pred.1paso      <- window(fit.val.1paso$fitted, start = start(X_val))
 
 metricas <- function(pred) {
   c(RMSE = sqrt(mean((X_val - pred)^2)),
@@ -415,17 +506,17 @@ metricas <- function(pred) {
     MAPE = 100 * mean(abs(X_val - pred) / X_val))
 }
 round(rbind(
-  Proyeccion_30m_Mediana = metricas(pre.ma15$mean),
-  Proyeccion_30m_Media   = metricas(pre.ma15.media$mean),
-  Un_Paso_h1_Kalman      = metricas(pred.1paso)
+  Proyeccion_30m_Mediana = metricas(pre.final$mean),
+  Proyeccion_30m_Media   = metricas(pre.final.media$mean),
+  Un_Paso_h1             = metricas(pred.1paso)
 ), 2)
 
 par(bty = "n", las = 1, mfrow = c(1, 1))
-plot(pre.ma15.media, xlim = c(2022, 2026.8), ylim = c(5, 60),
+plot(pre.final.media, xlim = c(2022, 2026.8), ylim = c(5, 60),
      main = "Validación (mar-2024 a ago-2026): Proyección a 30 meses vs Pronóstico a 1 paso (h = 1)",
      xlab = "Año", ylab = expression(mu*g/m^3), shadecols = "lightblue")
 lines(X_val, col = "darkgreen", lwd = 2)
-lines(pre.ma15.media$mean, col = "blue", lwd = 2)
+lines(pre.final.media$mean, col = "blue", lwd = 2)
 lines(pred.1paso, col = "darkorange", lwd = 1.8, lty = 2)
 abline(v = time(X_val)[1], lty = 2)
 legend("topleft",
@@ -435,4 +526,3 @@ legend("topleft",
                   "Banda IC 95%"),
        col = c("darkgreen", "blue", "darkorange", "lightblue"),
        lty = c(1, 1, 2, 1), lwd = c(2, 2, 1.8, 8), bty = "n")
-
