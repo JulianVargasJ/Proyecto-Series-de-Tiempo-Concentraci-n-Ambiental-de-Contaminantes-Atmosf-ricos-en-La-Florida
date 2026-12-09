@@ -217,6 +217,7 @@ mod.100      <- forecast::Arima(X_train, order = c(1,0,0), seasonal = c(0,1,1),
 ## en el diagnóstico).
 ## Pulso = 1 solo en feb-2023 (posición 254 de X_train), 0 en el resto.
 ## mod.100 tiene valores muy atipicos por los incndios 
+h_val <- length(X_val)
 pulso.train <- as.numeric(cycle(X_train) == 2 & floor(time(X_train) + 1e-6) == 2023)
 pulso.val   <- rep(0, h_val)            
 pulso.full  <- c(pulso.train, pulso.val)  
@@ -224,7 +225,7 @@ pulso.full  <- c(pulso.train, pulso.val)
 mod.int <- forecast::Arima(X_train, order = c(1,0,0), seasonal = c(0,1,1),
                            include.drift = TRUE, lambda = 0, xreg = pulso.train)
 ## OJO xreg debe ser significativo y el AICc debe bajar.
-## p = 0.003, Box-Ljung NO rechaza 
+## p = 0.003, Box-Ljung rechaza 
 
 ## Depuración 2 (Clase 26, Paso 3) — COMPARACIÓN, no modelo final.
 ## El profe dijo que MA(15) no resuelve el problema (p = 0,024 en lag 15).
